@@ -54,6 +54,7 @@ export class App implements OnInit, OnDestroy {
   actionMessage: any = null;
   actionType: 'remove' | 'move' | null = null;
   targetQueue = '';
+  newGroupName = '';
   private successTimer?: ReturnType<typeof setTimeout>;
   private statusTimer?: ReturnType<typeof setTimeout>;
   private errorTimer?: ReturnType<typeof setTimeout>;
@@ -328,7 +329,7 @@ export class App implements OnInit, OnDestroy {
   }
 
   toggleFavorite(queue: Queue) {
-    const key = `${queue.vhost}/${queue.name}`;
+    const key = this.favoriteKey(queue);
     const favorites = this.config.favorites ?? [];
     this.config.favorites = favorites.includes(key) ? favorites.filter((v: string) => v !== key) : [...favorites, key];
     this.saveMetadata();
@@ -372,7 +373,9 @@ export class App implements OnInit, OnDestroy {
     });
   }
 
-  isFavorite(queue: Queue) { return (this.config.favorites ?? []).includes(`${queue.vhost}/${queue.name}`); }
+  favoriteKey(queue: Queue) { return `${queue.vhost}/${queue.name}`; }
+
+  isFavorite(queue: Queue) { return (this.config.favorites ?? []).includes(this.favoriteKey(queue)); }
 
   saveMetadata() {
     this.http.put(`${this.api}/config`, { config: this.config }).subscribe({
@@ -383,7 +386,64 @@ export class App implements OnInit, OnDestroy {
 
   filteredQueues() {
     const term = this.search.toLowerCase();
-    return this.queues().filter(q => !term || q.name.toLowerCase().includes(term) || q.vhost.toLowerCase().includes(term));
+    const filtered = this.queues().filter(q => !term || q.name.toLowerCase().includes(term) || q.vhost.toLowerCase().includes(term));
+    return filtered.sort((a, b) => Number(this.isFavorite(b)) - Number(this.isFavorite(a)));
+  }
+
+  categoryNames() { return Object.keys(this.config.categories ?? {}).filter(name => name.trim()); }
+
+  private normalizedName(value: string) {
+    return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  }
+
+  createCategory() {
+    const name = this.newGroupName.trim();
+    if (!name) { this.error = 'O nome do grupo é obrigatório.'; return; }
+    if (name.length > 80) { this.error = 'O nome do grupo deve ter no máximo 80 caracteres.'; return; }
+    if (this.categoryNames().some(existing => this.normalizedName(existing) === this.normalizedName(name))) {
+      this.error = 'Já existe um grupo com esse nome.';
+      return;
+    }
+    this.config.categories = { ...(this.config.categories ?? {}), [name]: [] };
+    this.newGroupName = '';
+    this.saveMetadata();
+  }
+
+  deleteCategory(name: string) {
+    if (!window.confirm(`Excluir o grupo "${name}"? As filas não serão excluídas.`)) return;
+    const categories = { ...(this.config.categories ?? {}) };
+    delete categories[name];
+    this.config.categories = categories;
+    this.saveMetadata();
+  }
+
+  queueGroupKey(queue: Queue) {
+    return `${this.config.activeProfileId ?? ''}|${queue.vhost}/${queue.name}`;
+  }
+
+  queueCategory(queue: Queue) {
+    return this.categoryNames().find(name => (this.config.categories?.[name] ?? []).includes(this.queueGroupKey(queue)));
+  }
+
+  assignQueueToCategory(queue: Queue, event: Event) {
+    const target = event.target as HTMLSelectElement;
+    const selectedName = target.value;
+    const key = this.queueGroupKey(queue);
+    const categories = { ...(this.config.categories ?? {}) };
+    for (const name of Object.keys(categories)) {
+      categories[name] = (categories[name] ?? []).filter((item: string) => item !== key);
+    }
+    if (selectedName) categories[selectedName] = [...(categories[selectedName] ?? []), key];
+    this.config.categories = categories;
+    this.saveMetadata();
+  }
+
+  filteredQueuesInCategory(name: string) {
+    return this.filteredQueues().filter(queue => this.queueCategory(queue) === name);
+  }
+
+  ungroupedQueues() {
+    return this.filteredQueues().filter(queue => !this.queueCategory(queue));
   }
 
   exportConfig() {

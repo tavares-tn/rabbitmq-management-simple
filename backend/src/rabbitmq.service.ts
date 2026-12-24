@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
@@ -69,7 +69,7 @@ export class RabbitMqService {
     const credential = this.passwords.get(id) ?? profile.password ?? '';
     if (!credential) throw new BadRequestException('Senha não configurada');
     try {
-      const response = await fetch(`${profile.connection.managementUrl.replace(/\/$/, '')}/api/whoami`, {
+      const       response = await fetch(this.managementApiUrl(profile.connection.managementUrl, '/whoami'), {
         headers: { Authorization: 'Basic ' + Buffer.from(`${profile.connection.username}:${credential}`).toString('base64') },
         signal: AbortSignal.timeout(15000),
         redirect: 'manual',
@@ -107,7 +107,7 @@ export class RabbitMqService {
       : (id ? this.passwords.get(id) ?? profile.password ?? '' : '');
     let response: Response;
     try {
-      response = await fetch(`${String(connection.managementUrl).replace(/\/$/, '')}/api/whoami`, {
+      response = await fetch(this.managementApiUrl(String(connection.managementUrl), '/whoami'), {
         headers: { Authorization: 'Basic ' + Buffer.from(`${connection.username}:${password}`).toString('base64') },
         signal: AbortSignal.timeout(15000),
         redirect: 'manual',
@@ -122,6 +122,16 @@ export class RabbitMqService {
   }
 
   async saveConfig(body: any) {
+    if (body?.config) {
+      const cfg = await this.loadConfig();
+      const metadata = body.config;
+      if (Array.isArray(metadata.favorites)) cfg.favorites = metadata.favorites.map(String);
+      if (metadata.categories && typeof metadata.categories === 'object') cfg.categories = this.normalizeCategories(metadata.categories);
+      if (metadata.preferences && typeof metadata.preferences === 'object') cfg.preferences = metadata.preferences;
+      if (typeof metadata.excludePasswordFromExport === 'boolean') cfg.excludePasswordFromExport = metadata.excludePasswordFromExport;
+      await this.atomicWrite(cfg);
+      return this.sanitizeConfig(cfg);
+    }
     if (body?.profile) return this.saveProfile(body.profile);
     return this.saveProfile(body);
   }
@@ -170,10 +180,9 @@ export class RabbitMqService {
     if (!profile) throw new BadRequestException('Selecione ou configure um RabbitMQ.');
     this.validateManagementUrl(profile.connection.managementUrl);
     const password = this.passwords.get(profile.id) ?? profile.password ?? '';
-    const baseUrl = profile.connection.managementUrl.replace(/\/$/, '');
     const url = profile.connection.vhost === 'All'
-      ? `${baseUrl}/api/queues`
-      : `${baseUrl}/api/queues/${encodeURIComponent(profile.connection.vhost)}`;
+      ? this.managementApiUrl(profile.connection.managementUrl, '/queues')
+      : this.managementApiUrl(profile.connection.managementUrl, `/queues/${encodeURIComponent(profile.connection.vhost)}`);
     const response = await fetch(url, {
       headers: { Authorization: 'Basic ' + Buffer.from(`${profile.connection.username}:${password}`).toString('base64') },
       signal: AbortSignal.timeout(15000),
@@ -191,7 +200,7 @@ export class RabbitMqService {
     this.validateManagementUrl(profile.connection.managementUrl);
     const count = Math.min(Math.max(Number(limit) || 50, 1), 50);
     const managementVhost = profile.connection.vhost === 'All' ? vhost : profile.connection.vhost;
-    const url = `${profile.connection.managementUrl.replace(/\/$/, '')}/api/queues/${encodeURIComponent(managementVhost)}/${encodeURIComponent(name)}/get`;
+    const url = this.managementApiUrl(profile.connection.managementUrl, `/queues/${encodeURIComponent(managementVhost)}/${encodeURIComponent(name)}/get`);
     const response = await fetch(url, {
       method: 'POST',
       headers: {
@@ -226,10 +235,10 @@ export class RabbitMqService {
     if (!profile) throw new BadRequestException('Selecione ou configure um RabbitMQ.');
     this.validateManagementUrl(profile.connection.managementUrl);
     const managementVhost = profile.connection.vhost === 'All' ? vhost : profile.connection.vhost;
-    const baseUrl = profile.connection.managementUrl.replace(/\/$/, '');
+    const baseUrl = this.managementApiBase(profile.connection.managementUrl);
     const auth = 'Basic ' + Buffer.from(`${profile.connection.username}:${this.passwords.get(profile.id) ?? profile.password ?? ''}`).toString('base64');
     const headers = { Authorization: auth, 'Content-Type': 'application/json' };
-    const getUrl = `${baseUrl}/api/queues/${encodeURIComponent(managementVhost)}/${encodeURIComponent(sourceName)}/get`;
+    const getUrl = `${baseUrl}/queues/${encodeURIComponent(managementVhost)}/${encodeURIComponent(sourceName)}/get`;
     const getResponse = await fetch(getUrl, {
       method: 'POST',
       headers,
@@ -243,7 +252,7 @@ export class RabbitMqService {
     if (index < 0) throw new BadRequestException('Mensagem não encontrada na amostra atual.');
 
     const publish = async (queue: string, message: any) => {
-      const publishResponse = await fetch(`${baseUrl}/api/exchanges/${encodeURIComponent(managementVhost)}/amq.default/publish`, {
+      const publishResponse = await fetch(`${baseUrl}/exchanges/${encodeURIComponent(managementVhost)}/amq.default/publish`, {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -275,15 +284,33 @@ export class RabbitMqService {
       throw new BadRequestException('URL da Management API inválida.');
     }
     if (!['http:', 'https:'].includes(url.protocol)) throw new BadRequestException('Protocolo da Management API não permitido.');
-    const allowed = (process.env.RMQ_ALLOWED_MANAGEMENT_URLS ?? '')
-      .split(',')
-      .map(value => value.trim())
-      .filter(Boolean);
-    if (!allowed.length) throw new ServiceUnavailableException('RMQ_ALLOWED_MANAGEMENT_URLS não está configurada.');
-    const allowedOrigins = allowed.map(value => {
-      try { return new URL(value).origin; } catch { return ''; }
-    }).filter(Boolean);
-    if (!allowedOrigins.includes(url.origin)) throw new BadRequestException('URL da Management API não autorizada.');
+  }
+
+  private managementApiBase(rawUrl: string) {
+    this.validateManagementUrl(rawUrl);
+    return rawUrl.trim().replace(/\/+$/, '').replace(/\/api$/i, '') + '/api';
+  }
+
+  private managementApiUrl(rawUrl: string, path: string) {
+    return `${this.managementApiBase(rawUrl)}${path}`;
+  }
+
+  private normalizeCategories(input: Record<string, unknown>): Record<string, string[]> {
+    const normalized: Record<string, string[]> = {};
+    const used = new Set<string>();
+    for (const [rawName, rawKeys] of Object.entries(input ?? {})) {
+      const name = String(rawName ?? '').trim();
+      if (!name || !Array.isArray(rawKeys)) continue;
+      normalized[name] = [];
+      for (const rawKey of rawKeys) {
+        const key = String(rawKey ?? '').trim();
+        if (key && !used.has(key)) {
+          normalized[name].push(key);
+          used.add(key);
+        }
+      }
+    }
+    return normalized;
   }
 
   private sanitizeConfig(config: AppConfig): AppConfig {
@@ -302,6 +329,9 @@ export class RabbitMqService {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed.profiles)) {
         const loaded = { excludePasswordFromExport: parsed.excludePasswordFromExport !== false, ...parsed } as AppConfig;
+        loaded.categories = this.normalizeCategories(parsed.categories ?? {});
+        loaded.favorites = Array.isArray(parsed.favorites) ? parsed.favorites.map(String) : [];
+        loaded.preferences = parsed.preferences && typeof parsed.preferences === 'object' ? parsed.preferences : {};
         let containsPersistedPassword = false;
         for (const profile of loaded.profiles as Profile[]) {
           if (typeof profile.password === 'string' && profile.password.length > 0) {
@@ -323,7 +353,8 @@ export class RabbitMqService {
 
   private normalizeLegacy(input: any, base?: AppConfig): AppConfig {
     const connection = input?.connection ?? {};
-    const cfg = base ?? { profiles: [], activeProfileId: null, excludePasswordFromExport: input?.excludePasswordFromExport !== false, categories: input?.categories ?? {}, favorites: input?.favorites ?? [], preferences: input?.preferences ?? {} };
+    const cfg = base ?? { profiles: [], activeProfileId: null, excludePasswordFromExport: input?.excludePasswordFromExport !== false, categories: this.normalizeCategories(input?.categories ?? {}), favorites: input?.favorites ?? [], preferences: input?.preferences ?? {} };
+    cfg.categories = this.normalizeCategories(cfg.categories ?? {});
     if (connection.managementUrl || connection.username) {
       this.validateManagementUrl(String(connection.managementUrl ?? ''));
       cfg.profiles = [{ id: 'rabbit-legacy', name: 'RabbitMQ', environment: 'development', connection: { managementUrl: String(connection.managementUrl ?? ''), username: String(connection.username ?? ''), vhost: String(connection.vhost ?? 'All') } }];

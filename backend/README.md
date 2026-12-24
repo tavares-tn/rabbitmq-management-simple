@@ -76,7 +76,6 @@ Variáveis de ambiente:
 | Variável | Obrigatória | Padrão | Uso |
 |---|---:|---|---|
 | `PORT` | Não | `3000` | Porta HTTP da API |
-| `RMQ_ALLOWED_MANAGEMENT_URLS` | Sim para operações com RabbitMQ | Nenhum | Lista separada por vírgulas das origens permitidas |
 | `RMQ_DATA_DIR` | Não | `backend/data` quando iniciado pela pasta backend | Diretório usado para o arquivo de configuração |
 
 Exemplo com múltiplas origens:
@@ -88,7 +87,7 @@ $env:RMQ_DATA_DIR = "C:\dados\rabbitmq-management-simple"
 npm run start
 ```
 
-`RMQ_ALLOWED_MANAGEMENT_URLS` usa a origem, não o caminho completo. Por exemplo, `http://localhost:15672/api` não deve ser usado na lista. O código compara o valor de `url.origin` da URL do perfil com os origins configurados.
+A URL do perfil pode ser a raiz do RabbitMQ (`http://localhost:15672`) ou incluir `/api`; o backend normaliza a base e acrescenta os caminhos da Management API.
 
 ## Bootstrap HTTP
 
@@ -157,10 +156,9 @@ Antes de consultar uma URL do usuário, o serviço valida:
 
 - sintaxe da URL;
 - protocolo permitido: somente `http` ou `https`;
-- presença de `RMQ_ALLOWED_MANAGEMENT_URLS`;
 - igualdade da origem da URL do perfil com uma origem permitida.
 
-Exemplos com origens diferentes: `http://localhost:15672` e `http://127.0.0.1:15672` não são equivalentes. Para aceitar ambos, liste os dois valores em `RMQ_ALLOWED_MANAGEMENT_URLS`.
+Não há lista de origens permitidas; URLs `http` e `https` válidas são aceitas.
 
 As requisições à Management API usam autenticação HTTP Basic e bloqueiam respostas de redirecionamento. O timeout é de 15 segundos.
 
@@ -260,7 +258,6 @@ Como a RabbitMQ Management HTTP API não fornece uma identificação segura do i
 O backend usa exceções NestJS:
 
 - `400 Bad Request`: entrada inválida, URL não autorizada, protocolo inválido ou falha operacional informada;
-- `503 Service Unavailable`: `RMQ_ALLOWED_MANAGEMENT_URLS` não configurada;
 - `500`/outros: falhas não mapeadas pelo Express/Nest.
 
 Falhas de rede para a Management API geralmente são convertidas em `400 Bad Request` com mensagens que orientam verificar URL, usuário, senha e conectividade.

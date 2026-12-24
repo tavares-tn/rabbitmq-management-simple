@@ -139,6 +139,13 @@
       </button></div>
       <div class="last-update">Última atualização: {{ lastUpdate ?? '--:--:--' }}</div>
       <input class="search" placeholder="Pesquisar filas..." [(ngModel)]="search">
+      <div class="new-group">
+        <input [(ngModel)]="newGroupName" maxlength="80" placeholder="Novo grupo">
+        <button type="button" (click)="createCategory()">Adicionar</button>
+      </div>
+      @for (name of categoryNames(); track name) {
+        <div class="category-manager"><span>{{ name }}</span><button type="button" (click)="deleteCategory(name)" aria-label="Excluir grupo">×</button></div>
+      }
       @if (!(config.profiles?.length)) {
         <div class="empty-list-state"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="7" cy="7" r="1"/><circle cx="7" cy="12" r="1"/><circle cx="7" cy="17" r="1"/></svg><strong>Nenhuma conexão configurada</strong><span>Abra Conexão e cadastre um RabbitMQ.</span></div>
       } @else if (error && (error.toLowerCase().includes('conex') || error.toLowerCase().includes('consultar'))) {
@@ -148,12 +155,31 @@
       } @else if (queues().length === 0) {
         <div class="empty-list-state"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="7" cy="7" r="1"/><circle cx="7" cy="12" r="1"/><circle cx="7" cy="17" r="1"/></svg><strong>Nenhuma fila disponível</strong><span>Atualize a lista ou verifique a conexão.</span></div>
       } @else {
-        @for (queue of filteredQueues(); track queue.vhost + '/' + queue.name) {
-          <button class="queue" [class.active]="selected()?.name === queue.name && selected()?.vhost === queue.vhost" (click)="selectQueue(queue)">
-            <span class="star" (click)="toggleFavorite(queue); $event.stopPropagation()">{{ isFavorite(queue) ? '★' : '☆' }}</span>
-            <span><strong>{{ queue.name }}</strong><small>{{ queue.vhost }}</small></span>
-            <b class="count-badge">{{ queue.messages ?? 0 }}</b>
-          </button>
+        @for (name of categoryNames(); track name) {
+          @if (!search.trim() || filteredQueuesInCategory(name).length) {
+            <section class="queue-section">
+              <h3>{{ name }}</h3>
+              @for (queue of filteredQueuesInCategory(name); track queue.vhost + '/' + queue.name) {
+                <button class="queue" [class.active]="selected()?.name === queue.name && selected()?.vhost === queue.vhost" (click)="selectQueue(queue)">
+                  <span class="star" (click)="toggleFavorite(queue); $event.stopPropagation()">{{ isFavorite(queue) ? '★' : '☆' }}</span>
+                  <span><strong>{{ queue.name }}</strong><small>{{ queue.vhost }}</small></span>
+                  <b class="count-badge">{{ queue.messages ?? 0 }}</b>
+                </button>
+              }
+            </section>
+          }
+        }
+        @if (!search.trim() || ungroupedQueues().length) {
+          <section class="queue-section">
+            <h3>Sem grupo</h3>
+            @for (queue of ungroupedQueues(); track queue.vhost + '/' + queue.name) {
+              <button class="queue" [class.active]="selected()?.name === queue.name && selected()?.vhost === queue.vhost" (click)="selectQueue(queue)">
+                <span class="star" (click)="toggleFavorite(queue); $event.stopPropagation()">{{ isFavorite(queue) ? '★' : '☆' }}</span>
+                <span><strong>{{ queue.name }}</strong><small>{{ queue.vhost }}</small></span>
+                <b class="count-badge">{{ queue.messages ?? 0 }}</b>
+              </button>
+            }
+          </section>
         }
       }
     </aside>
@@ -164,6 +190,14 @@
       } @else {
         <div class="queue-header">
           <div><h2>{{ selected()!.name }}</h2><small>vhost {{ selected()!.vhost }}</small></div>
+          <label class="queue-category">Grupo
+            <select [value]="queueCategory(selected()!) ?? ''" (change)="assignQueueToCategory(selected()!, $event)">
+              <option value="">Sem grupo</option>
+              @for (name of categoryNames(); track name) {
+                <option [value]="name">{{ name }}</option>
+              }
+            </select>
+          </label>
           <button (click)="loadMessages()" [disabled]="messagesLoading">{{ messagesLoading ? 'Carregando...' : 'Atualizar mensagens' }}</button>
         </div>
         <div class="warning">Consultas de conteúdo podem interferir em filas ativas e não representam paginação consistente. A consulta solicita até 50 mensagens e pode reordenar ou repetir amostras.</div>

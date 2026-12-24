@@ -77,10 +77,9 @@ Variáveis suportadas pelo backend:
 | Variável | Padrão | Descrição |
 |---|---|---|
 | `PORT` | `3000` | Porta da API NestJS |
-| `RMQ_ALLOWED_MANAGEMENT_URLS` | Nenhum | Origins RabbitMQ Management autorizadas, separadas por vírgula |
 | `RMQ_DATA_DIR` | `process.cwd()/data` | Diretório do JSON de configuração |
 
-`RMQ_ALLOWED_MANAGEMENT_URLS` contém origins, por exemplo `http://localhost:15672`, e não URLs completas com `/api`.
+Esta aplicação não usa uma lista de URLs permitidas. Qualquer URL `http` ou `https` válida pode ser configurada no perfil.
 
 ## Executando o projeto
 
@@ -320,7 +319,7 @@ A senha não deve ser considerada segredo protegido apenas por esse arquivo. Uso
 
 ## Validação de URLs
 
-O backend aceita somente URLs `http` ou `https`, exige `RMQ_ALLOWED_MANAGEMENT_URLS` e compara a origem da URL com as origins autorizadas.
+O backend aceita URLs `http` ou `https` informadas nos perfis. `RMQ_ALLOWED_MANAGEMENT_URLS` não é exigida nem usada; o backend acrescenta os caminhos da Management API à URL configurada.
 
 `localhost` e `127.0.0.1` são origins diferentes e devem ser listados separadamente quando ambos forem usados.
 
@@ -440,13 +439,13 @@ npm run build
 
 # Erros comuns
 
-## `RMQ_ALLOWED_MANAGEMENT_URLS não está configurada`
+## URL da Management API rejeitada
 
 Defina a variável no mesmo terminal em que o backend será iniciado.
 
 ## `URL da Management API não autorizada`
 
-Compare o origin da URL do perfil com `RMQ_ALLOWED_MANAGEMENT_URLS`. Inclua `localhost` e `127.0.0.1` separadamente quando necessário.
+Confirme que a URL configurada é válida e usa o protocolo `http` ou `https`.
 
 ## `Não foi possível acessar a Management API`
 
@@ -461,7 +460,7 @@ Verifique:
 
 ## 503 ou indisponibilidade
 
-Além de `RMQ_ALLOWED_MANAGEMENT_URLS`, confirme que o backend está executando em `3000` e que o frontend aponta para `http://localhost:3000/api`.
+Confirme que o backend está executando em `3000` e que o frontend aponta para `http://localhost:3000/api`.
 
 # Segurança e operação
 
