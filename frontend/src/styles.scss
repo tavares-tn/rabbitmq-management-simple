@@ -1,0 +1,7 @@
+@use './variables' as *;
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: $surface; color: $text; font-family: Inter, "Segoe UI", Arial, sans-serif; }
+button, input, select { font: inherit; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid rgba($orange, .28); outline-offset: 2px; }

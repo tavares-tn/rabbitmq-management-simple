@@ -1,0 +1,240 @@
+<div class="app-shell">
+  <header>
+    <div class="brand"><strong>rabbitmq-management-simple</strong><small>Gestor local de filas</small></div>
+    <div class="active-connection">
+      @if (activeProfile(); as profile) {
+        <span class="connection-name">{{ profile.name }}</span>
+        <span class="environment-badge" [class]="profile.environment">{{ profile.environment === 'production' ? 'Produção' : (profile.environment === 'homologation' ? 'Homologação' : 'Desenvolvimento') }}</span>
+      } @else {
+        <span class="connection-name">Nenhuma conexão ativa</span>
+      }
+      <span class="connection-status" [class]="connectionStatus">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg>
+        {{ connectionStatus === 'connected' ? 'Conectado' : (connectionStatus === 'connecting' ? 'Conectando' : 'Desconectado') }}
+      </span>
+    </div>
+    <button (click)="openConfig()">Trocar conexão</button>
+  </header>
+
+  @if (showConfig) {
+    <div class="modal-backdrop" (click)="closeConfig()">
+      <section class="connection-modal" role="dialog" aria-modal="true" aria-labelledby="connection-title" (click)="$event.stopPropagation()">
+        <div class="modal-header">
+          <div>
+            <h2 id="connection-title">Conexão RabbitMQ</h2>
+            <p>Gerencie conexões sem alterar a área de filas.</p>
+          </div>
+          <button type="button" class="close-button" (click)="closeConfig()" aria-label="Fechar">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+
+        <div class="tabs">
+          <button type="button" [class.active]="connectionTab === 'connect'" (click)="setConnectionTab('connect')">Conectar</button>
+          <button type="button" [class.active]="connectionTab === 'insert'" (click)="setConnectionTab('insert')">Inserir novo</button>
+        </div>
+
+        @if (connectionTab === 'connect') {
+          <div class="tab-content">
+            <label>RabbitMQ configurado
+              <select [(ngModel)]="selectedProfileId" (change)="onProfileSelected()">
+                <option value="" disabled>Selecione um perfil</option>
+                @for (profile of config.profiles; track profile.id) {
+                  <option [value]="profile.id">{{ profile.name }}</option>
+                }
+              </select>
+            </label>
+            @if (selectedProfileId) {
+              <div class="profile-summary">
+                <strong>{{ profileDraft.name }}</strong>
+                <span>{{ profileDraft.connection.managementUrl }}</span>
+              </div>
+              <label>Ambiente
+                <select [(ngModel)]="profileDraft.environment" [disabled]="!!selectedProfileId">
+                  <option value="production">Produção</option>
+                  <option value="homologation">Homologação</option>
+                  <option value="development">Desenvolvimento</option>
+                </select>
+              </label>
+            }
+            <label>Senha
+              <span class="password-field">
+                <input [type]="showPassword ? 'text' : 'password'" [(ngModel)]="password" [disabled]="passwordSavedInConfig" autocomplete="current-password">
+                <button type="button" class="password-toggle" (click)="togglePassword()" [disabled]="passwordSavedInConfig" [attr.aria-label]="showPassword ? 'Ocultar senha' : 'Mostrar senha'">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-5 9.5-5 9.5 5 9.5 5-3.5 5-9.5 5-9.5-5-9.5-5z"/><circle cx="12" cy="12" r="2.5"/></svg>
+                </button>
+              </span>
+            </label>
+            <div class="modal-actions">
+              <button type="button" class="primary" (click)="connectProfile()" [disabled]="!selectedProfileId">{{ connectionLoading ? 'Conectando...' : 'Conectar' }}</button>
+              <button type="button" (click)="testConnection()" [disabled]="!selectedProfileId || testLoading">{{ testLoading ? 'Testando...' : 'Testar acesso' }}</button>
+              <button type="button" class="danger" (click)="clearConnection()" [disabled]="!selectedProfileId">Remover perfil</button>
+            </div>
+          </div>
+        } @else {
+          <div class="tab-content">
+            <div class="form-grid">
+              <label>Nome da conexão *<input [(ngModel)]="profileDraft.name" required></label>
+              <label>Usuário *<input [(ngModel)]="profileDraft.connection.username" required></label>
+              <label>Ambiente
+                <select [(ngModel)]="profileDraft.environment">
+                  <option value="production">Produção</option>
+                  <option value="homologation">Homologação</option>
+                  <option value="development">Desenvolvimento</option>
+                </select>
+              </label>
+              <label>URL *<input [(ngModel)]="profileDraft.connection.managementUrl" required></label>
+              <label>Vhost (opcional)<input [(ngModel)]="profileDraft.connection.vhost" placeholder="All"></label>
+              <label class="full">Senha *
+                <span class="password-field">
+                  <input [type]="showPassword ? 'text' : 'password'" [(ngModel)]="password" autocomplete="current-password" required>
+                  <button type="button" class="password-toggle" (click)="togglePassword()" [attr.aria-label]="showPassword ? 'Ocultar senha' : 'Mostrar senha'">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-5 9.5-5 9.5 5 9.5 5-3.5 5-9.5 5-9.5-5-9.5-5z"/><circle cx="12" cy="12" r="2.5"/></svg>
+                  </button>
+                </span>
+              </label>
+            </div>
+            <div class="modal-actions">
+              <button type="button" (click)="testConnection()" [disabled]="!profileFormValid() || testLoading">{{ testLoading ? 'Testando...' : 'Testar acesso' }}</button>
+              <button type="button" class="primary" (click)="saveConfig()" [disabled]="!profileFormValid() || saving || connectionLoading">
+                @if (saving) { <span class="button-spinner" aria-hidden="true"></span> Salvando... } @else { Salvar novo perfil }
+              </button>
+            </div>
+            <label class="password-export-option">
+              <input type="checkbox" [(ngModel)]="excludePasswordFromExport">
+              <span>A senha permanece apenas na sessão do backend e não é incluída no JSON exportado.</span>
+            </label>
+          </div>
+        }
+
+        <div class="modal-footer">
+          <button type="button" (click)="exportConfig()">Exportar JSON</button>
+          <label class="file-button">Importar JSON<input type="file" accept=".json,application/json" (change)="importFile($event)"></label>
+        </div>
+      </section>
+    </div>
+  }
+
+  @if (successToast) {
+    <div class="success-toast" role="status" aria-live="polite">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l4 4L19 6"/></svg>
+      {{ successToast }}
+    </div>
+  }
+
+  @if (status) { <div class="notice success"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12l4 4L19 6"/></svg></span> {{ status }}</div> }
+  @if (error) {
+    @if (error.toLowerCase().includes('selecione') || error.toLowerCase().includes('configure')) {
+      <div class="notice info"><span aria-hidden="true">i</span> {{ error }}</div>
+    } @else {
+      <div class="notice danger"><span aria-hidden="true">!</span> {{ error }}</div>
+    }
+  }
+
+  <main>
+    <aside>
+      <div class="aside-title"><h2>Filas</h2><button class="secondary" (click)="refresh()" [disabled]="refreshLoading || connectionStatus !== 'connected'">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 10-2 6"/><path d="M20 4v7h-7"/></svg>
+        {{ refreshLoading ? 'Atualizando...' : 'Atualizar' }}
+      </button></div>
+      <div class="last-update">Última atualização: {{ lastUpdate ?? '--:--:--' }}</div>
+      <input class="search" placeholder="Pesquisar filas..." [(ngModel)]="search">
+      @if (!(config.profiles?.length)) {
+        <div class="empty-list-state"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="7" cy="7" r="1"/><circle cx="7" cy="12" r="1"/><circle cx="7" cy="17" r="1"/></svg><strong>Nenhuma conexão configurada</strong><span>Abra Conexão e cadastre um RabbitMQ.</span></div>
+      } @else if (error && (error.toLowerCase().includes('conex') || error.toLowerCase().includes('consultar'))) {
+        <div class="empty-list-state"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="7" cy="7" r="1"/><circle cx="7" cy="12" r="1"/><circle cx="7" cy="17" r="1"/></svg><strong>Conexão indisponível</strong><span>Verifique a conexão ou tente atualizar novamente.</span></div>
+      } @else if (search.trim() && filteredQueues().length === 0) {
+        <div class="empty-list-state"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/></svg><strong>Nenhum resultado para a pesquisa</strong><span>Tente outro nome ou vhost.</span></div>
+      } @else if (queues().length === 0) {
+        <div class="empty-list-state"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="7" cy="7" r="1"/><circle cx="7" cy="12" r="1"/><circle cx="7" cy="17" r="1"/></svg><strong>Nenhuma fila disponível</strong><span>Atualize a lista ou verifique a conexão.</span></div>
+      } @else {
+        @for (queue of filteredQueues(); track queue.vhost + '/' + queue.name) {
+          <button class="queue" [class.active]="selected()?.name === queue.name && selected()?.vhost === queue.vhost" (click)="selectQueue(queue)">
+            <span class="star" (click)="toggleFavorite(queue); $event.stopPropagation()">{{ isFavorite(queue) ? '★' : '☆' }}</span>
+            <span><strong>{{ queue.name }}</strong><small>{{ queue.vhost }}</small></span>
+            <b class="count-badge">{{ queue.messages ?? 0 }}</b>
+          </button>
+        }
+      }
+    </aside>
+
+    <section class="content">
+      @if (!selected()) {
+        <div class="empty"><h2>Selecione uma fila</h2><p>Contagens são atualizadas a cada 10 segundos.</p></div>
+      } @else {
+        <div class="queue-header">
+          <div><h2>{{ selected()!.name }}</h2><small>vhost {{ selected()!.vhost }}</small></div>
+          <button (click)="loadMessages()" [disabled]="messagesLoading">{{ messagesLoading ? 'Carregando...' : 'Atualizar mensagens' }}</button>
+        </div>
+        <div class="warning">Consultas de conteúdo podem interferir em filas ativas e não representam paginação consistente. A consulta solicita até 50 mensagens e pode reordenar ou repetir amostras.</div>
+        @for (message of messages(); track $index) {
+          <details class="message">
+            <summary>{{ message.properties?.message_id || ('Mensagem #' + ($index + 1)) }} <span>{{ message.payload_bytes ?? '' }} bytes</span></summary>
+            <div class="message-actions">
+              <button type="button" (click)="openMessageAction(message, 'move')">Mover para outra fila</button>
+              <button type="button" class="danger" (click)="openMessageAction(message, 'remove')">Remover</button>
+            </div>
+            <h3>Payload</h3><pre>{{ payload(message) }}</pre>
+            <h3>Headers</h3><pre>{{ message.properties?.headers | json }}</pre>
+            <h3>Properties</h3><pre>{{ message.properties | json }}</pre>
+          </details>
+        } @empty { <p class="empty-list">Nenhuma mensagem carregada nesta consulta.</p> }
+        <button class="load-more" (click)="loadMessages()" [disabled]="messagesLoading">{{ messagesLoading ? 'Carregando...' : 'Carregar mais 50 (nova amostra)' }}</button>
+      }
+    </section>
+  </main>
+
+  @if (actionMessage) {
+    <div class="developer-backdrop" (click)="closeMessageAction()">
+      <section class="developer-modal message-action-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+        <button type="button" class="developer-close" (click)="closeMessageAction()" aria-label="Fechar">×</button>
+        <h2>{{ actionType === 'move' ? 'Mover mensagem' : 'Remover mensagem' }}</h2>
+        @if (actionType === 'move') {
+          <label for="target-queue">Nome da fila de destino</label>
+          <select id="target-queue" [(ngModel)]="targetQueue">
+            <option value="">Selecione uma fila</option>
+            @for (queue of queues(); track queue.vhost + '/' + queue.name) {
+              @if (queue.vhost === selected()?.vhost && queue.name !== selected()?.name) {
+                <option [value]="queue.name">{{ queue.name }}</option>
+              }
+            }
+          </select>
+        } @else {
+          <p>Deseja remover esta mensagem da fila selecionada?</p>
+        }
+        <div class="message-action-modal-buttons">
+          <button type="button" (click)="closeMessageAction()">Cancelar</button>
+          <button type="button" [class.danger]="actionType === 'remove'" (click)="confirmMessageAction()">{{ actionType === 'move' ? 'Mover' : 'Remover' }}</button>
+        </div>
+      </section>
+    </div>
+  }
+
+  @if (showDeveloper) {
+    <div class="developer-backdrop" (click)="closeDeveloper()">
+      <section class="developer-modal" role="dialog" aria-modal="true" aria-labelledby="developer-title" (click)="$event.stopPropagation()">
+        <button type="button" class="developer-close" (click)="closeDeveloper()" aria-label="Fechar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+        <h2 id="developer-title">Tavares</h2>
+        <p>Desenvolvedor do RabbitMQ Management Simple.</p>
+        <div class="developer-links">
+          <a href="https://www.linkedin.com/in/thales-tavares-2a144a1a7/" target="_blank" rel="noopener noreferrer">
+            <svg class="linkedin-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.3 3.7A2.3 2.3 0 115.3 8.3a2.3 2.3 0 010-4.6zM3.3 9.8h4v10.5h-4zM9.3 9.8h3.8v1.4h.1c.5-.9 1.8-1.9 3.7-1.9 4 0 4.7 2.6 4.7 6v5h-4v-4.4c0-1.1 0-2.5-1.5-2.5s-1.8 1.2-1.8 2.4v4.5h-4z"/></svg>
+            <span>LinkedIn</span>
+          </a>
+          <a href="https://github.com/tavares-tn/" target="_blank" rel="noopener noreferrer">
+            <svg class="github-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 00-3.16 19.49c.5.09.68-.22.68-.48v-1.87c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.9 1.53 2.35 1.09 2.92.83.09-.65.35-1.09.64-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02A9.55 9.55 0 0112 6.82c.85 0 1.71.11 2.51.34 1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.86V21c0 .27.18.58.69.48A10 10 0 0012 2z"/></svg>
+            <span>GitHub</span>
+          </a>
+        </div>
+      </section>
+
+    </div>
+  }
+
+  <footer class="app-footer">
+    <span>RabbitMQ Management Simple © 2026 · Desenvolvido por </span>
+    <button type="button" class="developer-link" (click)="openDeveloper()">Tavares</button>
+  </footer>
+</div>
