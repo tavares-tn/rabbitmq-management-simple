@@ -5,6 +5,9 @@ import { RabbitMqService } from './rabbitmq.service.js';
 export class AppController {
   constructor(private readonly rabbit: RabbitMqService) {}
 
+  @Get('health')
+  health() { return { ok: true }; }
+
   @Get('config') getConfig() { return this.rabbit.getConfig(); }
 
   @Put('config')
@@ -37,12 +40,12 @@ export class AppController {
 
   @Post('queues/messages')
   messages(@Body() body: { vhost: string; name: string; limit?: number }) {
-    return this.rabbit.messages(body.vhost, body.name, body.limit ?? 50);
+    return this.rabbit.messages(body?.vhost, body?.name, body?.limit ?? 50);
   }
 
   @Post('messages/move')
   move(@Body() body: any) { return this.rabbit.moveMessage(body); }
 
-  @Delete('messages/:token')
-  remove(@Param('token') token: string, @Body() body: any) { return this.rabbit.removeMessage({ ...body, token }); }
+  @Delete('messages')
+  remove(@Body() body: any) { return this.rabbit.removeMessage(body); }
 }

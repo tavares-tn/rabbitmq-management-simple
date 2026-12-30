@@ -104,8 +104,8 @@ Arquivo: `src/app/app.html`
 
 O cabeçalho apresenta:
 
-- nome do frontend;
-- conexão ativa;
+- marca `RabbitMQ Management Simple` com ícone;
+- bloco de conexão ativa;
 - alias/nome do perfil;
 - ambiente ativo;
 - status visual da conexão;
@@ -156,14 +156,14 @@ Campos obrigatórios:
 Também contém:
 
 - opção para mostrar ou ocultar senha;
-- opção `A senha permanece apenas na sessão do backend e não é incluída no JSON exportado`;
+- opção `Não incluir senhas no JSON exportado`;
 - checkbox marcado por padrão;
 - botão `Testar acesso`;
 - botão `Salvar novo perfil`;
 - feedback de loading durante salvar/testar;
-- toast de sucesso por aproximadamente 3 segundos.
+- toast de sucesso por aproximadamente 5 segundos.
 
-Se o checkbox estiver marcado, a senha não deve ser incluída na exportação. Se estiver desmarcado, a senha pode ser incluída no JSON exportado/armazenamento permitido pelo fluxo atual.
+Se o checkbox estiver marcado, a exportação não inclui senhas. Se for desmarcado, o frontend envia `includePassword=true` para `/api/config/export` e as senhas disponíveis na sessão do backend são incluídas no JSON exportado.
 
 ## Importação e exportação
 
@@ -172,7 +172,7 @@ O modal permite:
 - exportar a configuração JSON;
 - importar um arquivo JSON.
 
-A interface envia a opção de exportação para o backend através de `includePassword`. Quando a senha é excluída, o perfil exportado não inclui `password`. Quando incluída, o JSON pode conter a senha por perfil.
+A interface envia a opção de exportação para o backend através de `includePassword`. Quando a senha é excluída, o perfil exportado não inclui `password`. Quando incluída, o JSON contém `password` por perfil para as senhas presentes na sessão em memória do backend.
 
 O JSON pode representar múltiplos perfis em `profiles`, além de:
 
@@ -208,6 +208,8 @@ O modal do desenvolvedor:
 - restaura o foco ao botão do rodapé;
 - abre LinkedIn e GitHub em nova aba com `noopener noreferrer`.
 
+O modal de ação de mensagem (mover/remover) também fecha com ESC, prende o foco dentro do modal, recebe foco inicial no campo/botão principal e restaura o foco ao fechar.
+
 ## Área de filas
 
 A área principal possui uma lista lateral de filas e um painel de detalhes.
@@ -216,11 +218,14 @@ A área principal possui uma lista lateral de filas e um painel de detalhes.
 
 - pesquisa por nome ou vhost;
 - atualização manual;
-- polling automático somente enquanto conectado;
+- polling automático da lista de filas no intervalo de `preferences.refreshIntervalSeconds` (padrão 10s, entre 5s e 300s);
 - indicador `Última atualização: HH:mm:ss`;
 - contador por fila;
-- favoritos;
+- grupos com contador de filas e botão `×` no cabeçalho da seção para excluir o grupo;
+- favoritos escopados por perfil ativo;
 - destaque da fila selecionada;
+- nomes longos truncados com reticências e tooltip com o nome completo e o vhost ao passar o mouse ou focar pelo teclado;
+- largura da lista redimensionável por arrasto na divisória, teclado (setas/Home/End) ou duplo clique para restaurar o padrão; valor salvo em `preferences.queueListWidth` (220px a 640px);
 - estados vazios diferenciados.
 
 Estados vazios tratados pela interface:
@@ -230,7 +235,9 @@ Estados vazios tratados pela interface:
 - nenhuma fila encontrada;
 - nenhum resultado da pesquisa.
 
-O botão Atualizar fica desabilitado sem conexão ativa. O polling também é iniciado apenas após conexão bem-sucedida e interrompido ao desconectar/remover perfil.
+O botão Atualizar fica desabilitado apenas sem perfil ativo ou enquanto uma atualização está em andamento. Falhas de polling não param o timer: a próxima execução tenta reconectar e atualiza o status. O polling é interrompido ao remover o perfil ou ao salvar um novo perfil (que passa a aguardar conexão explícita).
+
+A lista de filas rola internamente na coluna lateral; a página não rola junto com ela (o shell fica limitado à altura da viewport; no layout mobile a página volta a rolar com a lista limitada a 320px).
 
 ### Filas
 
@@ -241,28 +248,34 @@ Cada item contém:
 - indicador de favorito;
 - quantidade de mensagens.
 
-Ao selecionar uma fila, o painel principal exibe o nome e o vhost selecionados.
+Ao selecionar uma fila, o painel principal exibe:
+
+- breadcrumb `Filas > grupo > fila` (ou `Sem grupo`);
+- ícone, nome e vhost da fila;
+- horário da última atualização;
+- seletor para atribuir a fila a um grupo;
+- botão `Atualizar mensagens`;
+- cards de métricas com `Mensagens prontas` (`messages_ready`), `Não confirmadas` (`messages_unacknowledged`) e `Consumidores` (`consumers`).
 
 ## Mensagens
 
-A consulta de mensagens é acionada pelo usuário:
+A consulta de mensagens é acionada pelo usuário (ou pela seleção de uma fila e após ações de mover/remover); o polling periódico atualiza somente a lista de filas, evitando chamadas repetidas de `/get` em filas ativas:
 
 - `Atualizar mensagens`;
 - `Carregar mais 50 (nova amostra)`.
 
-As mensagens são apresentadas em componentes `details/summary`. Para cada mensagem são exibidos:
+As mensagens são apresentadas em cartões `details/summary` com resumo de amostra (`Exibindo X de Y · amostra`). Para cada mensagem são exibidos:
 
-- identificador ou número visual;
-- tamanho do payload;
-- payload;
-- headers;
-- propriedades.
+- cabeçalho com identificador ou número visual, tipo (`JSON` ou `TEXTO`), tamanho do payload e ações de mover/remover sem alternar o `details`;
+- payload em bloco de código com JSON formatado e destaque de sintaxe;
+- headers e propriedades em chips;
+- botão `Copiar payload`, com feedback por toast.
 
 A interface mantém o aviso de que a consulta pode interferir em filas ativas e não representa paginação estável.
 
 ## Favoritos e metadados
 
-Os favoritos são alternados pelo ícone de estrela da fila e enviados ao backend para persistência.
+Os favoritos são alternados pelo botão de estrela da fila (acessível por teclado, com `aria-label` e `aria-pressed`) e enviados ao backend para persistência. A chave do favorito é escopada por perfil ativo (`profileId|vhost/fila`), assim como as categorias.
 
 A interface também mantém categorias e preferências no objeto de configuração recebido do backend. Alterações relacionadas à configuração são enviadas pelos endpoints existentes.
 
@@ -281,7 +294,7 @@ Botões em andamento devem permanecer desabilitados para impedir múltiplos envi
 ## Sucesso
 
 - notificações verdes;
-- toast fixo de sucesso por cerca de 3 segundos após salvar.
+- toast fixo de sucesso por cerca de 5 segundos após salvar.
 
 ## Erro
 
@@ -298,10 +311,11 @@ Botões em andamento devem permanecer desabilitados para impedir múltiplos envi
 
 # Integração com o backend
 
-A URL base é definida em `App.api`:
+A URL base vem de `src/environments/environment.ts`:
 
 ```text
-http://localhost:3000/api
+http://localhost:3000/api   # desenvolvimento
+/api                        # produção (environment.production.ts via fileReplacements)
 ```
 
 Endpoints consumidos pela interface:
@@ -313,17 +327,19 @@ Endpoints consumidos pela interface:
 - `POST /profiles/:id/connect`;
 - `POST /config/test`;
 - `POST /config/import`;
-- `GET /config/export`;
+- `GET /config/export?includePassword=<bool>`;
 - `GET /queues`;
-- `POST /queues/messages`.
+- `POST /queues/messages`;
+- `POST /messages/move`;
+- `DELETE /messages`.
 
 O frontend não deve adicionar credenciais à configuração exportada por padrão. A escolha fica controlada pela opção `excludePasswordFromExport`.
 
 # Estilos
 
-- `src/styles.scss`: estilos globais e regras de foco.
+- `src/styles.scss`: estilos globais, regras de foco, modais, notificações, rodapé e utilitários.
 - `src/_variables.scss`: paleta compartilhada.
-- `src/app/app.scss`: estilos do componente raiz.
+- `src/app/app.scss`: estilos do componente raiz (cabeçalho, lista de filas, área principal e cartões de mensagens).
 
 Paleta principal:
 
@@ -348,4 +364,4 @@ npm test        # executa testes, quando configurados
 
 ## Backend esperado
 
-O frontend pressupõe o backend NestJS em execução em `http://localhost:3000`. Sem backend, a tela exibirá indisponibilidade e operações de fila/conexão não poderão ser concluídas.
+Em desenvolvimento o frontend pressupõe o backend NestJS em execução em `http://localhost:3000` (ou no proxy reverso que sirva `/api` no build de produção). Sem backend, a tela exibirá indisponibilidade e operações de fila/conexão não poderão ser concluídas.

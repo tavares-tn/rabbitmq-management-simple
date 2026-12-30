@@ -1,19 +1,25 @@
 <div class="app-shell">
   <header>
-    <div class="brand"><strong>rabbitmq-management-simple</strong><small>Gestor local de filas</small></div>
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="4" rx="1.5"/><rect x="4" y="10" width="16" height="4" rx="1.5"/><rect x="4" y="16" width="16" height="4" rx="1.5"/></svg>
+      </div>
+      <div class="brand-copy"><strong>RabbitMQ Management Simple</strong><small>Gestor local de filas</small></div>
+    </div>
     <div class="active-connection">
+      <svg class="connection-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a4 4 0 100 8 4 4 0 000-8z"/><path d="M5 20a7 7 0 0114 0"/></svg>
       @if (activeProfile(); as profile) {
         <span class="connection-name">{{ profile.name }}</span>
-        <span class="environment-badge" [class]="profile.environment">{{ profile.environment === 'production' ? 'Produção' : (profile.environment === 'homologation' ? 'Homologação' : 'Desenvolvimento') }}</span>
+        <span class="environment-badge" [class.production]="profile.environment === 'production'" [class.homologation]="profile.environment === 'homologation'" [class.development]="profile.environment === 'development'">{{ profile.environment === 'production' ? 'Produção' : (profile.environment === 'homologation' ? 'Homologação' : 'Desenvolvimento') }}</span>
       } @else {
         <span class="connection-name">Nenhuma conexão ativa</span>
       }
-      <span class="connection-status" [class]="connectionStatus">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg>
+      <span class="connection-status" [class.connected]="connectionStatus === 'connected'" [class.connecting]="connectionStatus === 'connecting'" [class.disconnected]="connectionStatus === 'disconnected'">
+        <i aria-hidden="true"></i>
         {{ connectionStatus === 'connected' ? 'Conectado' : (connectionStatus === 'connecting' ? 'Conectando' : 'Desconectado') }}
       </span>
     </div>
-    <button (click)="openConfig()">Trocar conexão</button>
+    <button type="button" class="btn-outline-light" (click)="openConfig()">Trocar conexão</button>
   </header>
 
   @if (showConfig) {
@@ -102,7 +108,7 @@
             </div>
             <label class="password-export-option">
               <input type="checkbox" [(ngModel)]="excludePasswordFromExport">
-              <span>A senha permanece apenas na sessão do backend e não é incluída no JSON exportado.</span>
+              <span>Não incluir senhas no JSON exportado</span>
             </label>
           </div>
         }
@@ -124,31 +130,37 @@
 
   @if (status) { <div class="notice success"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12l4 4L19 6"/></svg></span> {{ status }}</div> }
   @if (error) {
-    @if (error.toLowerCase().includes('selecione') || error.toLowerCase().includes('configure')) {
+    @if (errorKind === 'info') {
       <div class="notice info"><span aria-hidden="true">i</span> {{ error }}</div>
     } @else {
       <div class="notice danger"><span aria-hidden="true">!</span> {{ error }}</div>
     }
   }
 
-  <main>
+  <main [style.--sidebar-width.px]="sidebarWidth()">
     <aside>
-      <div class="aside-title"><h2>Filas</h2><button class="secondary" (click)="refresh()" [disabled]="refreshLoading || connectionStatus !== 'connected'">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 10-2 6"/><path d="M20 4v7h-7"/></svg>
-        {{ refreshLoading ? 'Atualizando...' : 'Atualizar' }}
-      </button></div>
-      <div class="last-update">Última atualização: {{ lastUpdate ?? '--:--:--' }}</div>
-      <input class="search" placeholder="Pesquisar filas..." [(ngModel)]="search">
-      <div class="new-group">
-        <input [(ngModel)]="newGroupName" maxlength="80" placeholder="Novo grupo">
-        <button type="button" (click)="createCategory()">Adicionar</button>
+      <div class="aside-controls">
+        <div class="aside-title">
+          <h2>Filas</h2>
+          <button type="button" class="secondary" (click)="refresh()" [disabled]="refreshLoading || !activeProfile()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+            {{ refreshLoading ? 'Atualizando...' : 'Atualizar' }}
+          </button>
+        </div>
+        <div class="last-update">Última atualização: {{ lastUpdate ?? '--:--:--' }}</div>
+        <div class="search-wrap">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/></svg>
+          <input class="search" placeholder="Pesquisar filas..." aria-label="Pesquisar filas" [(ngModel)]="search">
+        </div>
+        <div class="new-group">
+          <input [(ngModel)]="newGroupName" aria-label="Nome do novo grupo" maxlength="80" placeholder="Novo grupo">
+          <button type="button" (click)="createCategory()">Adicionar</button>
+        </div>
       </div>
-      @for (name of categoryNames(); track name) {
-        <div class="category-manager"><span>{{ name }}</span><button type="button" (click)="deleteCategory(name)" aria-label="Excluir grupo">×</button></div>
-      }
+      <div class="queue-list">
       @if (!(config.profiles?.length)) {
-        <div class="empty-list-state"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="7" cy="7" r="1"/><circle cx="7" cy="12" r="1"/><circle cx="7" cy="17" r="1"/></svg><strong>Nenhuma conexão configurada</strong><span>Abra Conexão e cadastre um RabbitMQ.</span></div>
-      } @else if (error && (error.toLowerCase().includes('conex') || error.toLowerCase().includes('consultar'))) {
+        <div class="empty-list-state"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="7" cy="7" r="1"/><circle cx="7" cy="12" r="1"/><circle cx="7" cy="17" r="1"/></svg><strong>Nenhuma conexão configurada</strong><span>Use “Trocar conexão” e cadastre um RabbitMQ na aba “Inserir novo”.</span></div>
+      } @else if (error && connectionStatus === 'disconnected' && queues().length === 0) {
         <div class="empty-list-state"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="7" cy="7" r="1"/><circle cx="7" cy="12" r="1"/><circle cx="7" cy="17" r="1"/></svg><strong>Conexão indisponível</strong><span>Verifique a conexão ou tente atualizar novamente.</span></div>
       } @else if (search.trim() && filteredQueues().length === 0) {
         <div class="empty-list-state"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/></svg><strong>Nenhum resultado para a pesquisa</strong><span>Tente outro nome ou vhost.</span></div>
@@ -158,71 +170,195 @@
         @for (name of categoryNames(); track name) {
           @if (!search.trim() || filteredQueuesInCategory(name).length) {
             <section class="queue-section">
-              <h3>{{ name }}</h3>
+              <h3 class="group-label">
+                <span class="dot" aria-hidden="true"></span>{{ name }}
+                <em>{{ queueCountLabel(filteredQueuesInCategory(name).length) }}</em>
+                <button type="button" class="group-delete" (click)="deleteCategory(name)" [attr.aria-label]="'Excluir grupo ' + name" title="Excluir grupo">×</button>
+              </h3>
               @for (queue of filteredQueuesInCategory(name); track queue.vhost + '/' + queue.name) {
-                <button class="queue" [class.active]="selected()?.name === queue.name && selected()?.vhost === queue.vhost" (click)="selectQueue(queue)">
-                  <span class="star" (click)="toggleFavorite(queue); $event.stopPropagation()">{{ isFavorite(queue) ? '★' : '☆' }}</span>
-                  <span><strong>{{ queue.name }}</strong><small>{{ queue.vhost }}</small></span>
-                  <b class="count-badge">{{ queue.messages ?? 0 }}</b>
-                </button>
+                <div class="queue" [class.active]="selected()?.name === queue.name && selected()?.vhost === queue.vhost" (mouseenter)="showQueueTooltip(queue, $event)" (mouseleave)="hideQueueTooltip()">
+                  <button type="button" class="star" [class.off]="!isFavorite(queue)" (click)="toggleFavorite(queue)" [attr.aria-label]="isFavorite(queue) ? 'Remover dos favoritos' : 'Adicionar aos favoritos'" [attr.aria-pressed]="isFavorite(queue)">{{ isFavorite(queue) ? '★' : '☆' }}</button>
+                  <button type="button" class="queue-main" (click)="selectQueue(queue)" (focus)="showQueueTooltip(queue, $event)" (blur)="hideQueueTooltip()"><strong>{{ queue.name }}</strong><small>vhost {{ queue.vhost }}</small></button>
+                  <b class="count-badge">{{ formatNumber(queue.messages ?? 0) }}</b>
+                </div>
               }
             </section>
           }
         }
         @if (!search.trim() || ungroupedQueues().length) {
           <section class="queue-section">
-            <h3>Sem grupo</h3>
+            <h3 class="group-label muted">
+              <span class="dot" aria-hidden="true"></span>Sem grupo
+              <em>{{ queueCountLabel(ungroupedQueues().length) }}</em>
+            </h3>
             @for (queue of ungroupedQueues(); track queue.vhost + '/' + queue.name) {
-              <button class="queue" [class.active]="selected()?.name === queue.name && selected()?.vhost === queue.vhost" (click)="selectQueue(queue)">
-                <span class="star" (click)="toggleFavorite(queue); $event.stopPropagation()">{{ isFavorite(queue) ? '★' : '☆' }}</span>
-                <span><strong>{{ queue.name }}</strong><small>{{ queue.vhost }}</small></span>
-                <b class="count-badge">{{ queue.messages ?? 0 }}</b>
-              </button>
+              <div class="queue" [class.active]="selected()?.name === queue.name && selected()?.vhost === queue.vhost" (mouseenter)="showQueueTooltip(queue, $event)" (mouseleave)="hideQueueTooltip()">
+                <button type="button" class="star" [class.off]="!isFavorite(queue)" (click)="toggleFavorite(queue)" [attr.aria-label]="isFavorite(queue) ? 'Remover dos favoritos' : 'Adicionar aos favoritos'" [attr.aria-pressed]="isFavorite(queue)">{{ isFavorite(queue) ? '★' : '☆' }}</button>
+                <button type="button" class="queue-main" (click)="selectQueue(queue)" (focus)="showQueueTooltip(queue, $event)" (blur)="hideQueueTooltip()"><strong>{{ queue.name }}</strong><small>vhost {{ queue.vhost }}</small></button>
+                <b class="count-badge">{{ formatNumber(queue.messages ?? 0) }}</b>
+              </div>
             }
           </section>
         }
       }
+      </div>
     </aside>
+
+    <div class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Redimensionar lista de filas" [attr.aria-valuenow]="sidebarWidth()" [attr.aria-valuemin]="resizeMin" [attr.aria-valuemax]="resizeMax" tabindex="0" title="Arraste para redimensionar (duplo clique para restaurar)" (pointerdown)="startResize($event)" (pointermove)="onResizeMove($event)" (pointerup)="endResize($event)" (pointercancel)="endResize($event)" (dblclick)="resetSidebarWidth()" (keydown)="onResizeKeydown($event)"></div>
 
     <section class="content">
       @if (!selected()) {
-        <div class="empty"><h2>Selecione uma fila</h2><p>Contagens são atualizadas a cada 10 segundos.</p></div>
-      } @else {
-        <div class="queue-header">
-          <div><h2>{{ selected()!.name }}</h2><small>vhost {{ selected()!.vhost }}</small></div>
-          <label class="queue-category">Grupo
-            <select [value]="queueCategory(selected()!) ?? ''" (change)="assignQueueToCategory(selected()!, $event)">
-              <option value="">Sem grupo</option>
-              @for (name of categoryNames(); track name) {
-                <option [value]="name">{{ name }}</option>
-              }
-            </select>
-          </label>
-          <button (click)="loadMessages()" [disabled]="messagesLoading">{{ messagesLoading ? 'Carregando...' : 'Atualizar mensagens' }}</button>
+        <div class="empty">
+          <div class="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="4" rx="1.5"/><rect x="4" y="10.5" width="16" height="4" rx="1.5"/><rect x="4" y="16" width="16" height="4" rx="1.5"/></svg>
+          </div>
+          <h2>Selecione uma fila</h2>
+          <p>Contagens são atualizadas a cada {{ refreshIntervalSeconds }} segundos.</p>
         </div>
-        <div class="warning">Consultas de conteúdo podem interferir em filas ativas e não representam paginação consistente. A consulta solicita até 50 mensagens e pode reordenar ou repetir amostras.</div>
-        @for (message of messages(); track $index) {
-          <details class="message">
-            <summary>{{ message.properties?.message_id || ('Mensagem #' + ($index + 1)) }} <span>{{ message.payload_bytes ?? '' }} bytes</span></summary>
-            <div class="message-actions">
-              <button type="button" (click)="openMessageAction(message, 'move')">Mover para outra fila</button>
-              <button type="button" class="danger" (click)="openMessageAction(message, 'remove')">Remover</button>
+      } @else {
+        <div class="content-head">
+          <div class="breadcrumb">
+            <span>Filas</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+            <span>{{ queueCategory(selected()!) || 'Sem grupo' }}</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+            <span class="breadcrumb-current">{{ selected()!.name }}</span>
+          </div>
+          <div class="queue-title-row">
+            <div class="queue-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="4" rx="1.5"/><rect x="4" y="10.5" width="16" height="4" rx="1.5"/><rect x="4" y="16" width="16" height="4" rx="1.5"/></svg>
             </div>
-            <h3>Payload</h3><pre>{{ payload(message) }}</pre>
-            <h3>Headers</h3><pre>{{ message.properties?.headers | json }}</pre>
-            <h3>Properties</h3><pre>{{ message.properties | json }}</pre>
-          </details>
-        } @empty { <p class="empty-list">Nenhuma mensagem carregada nesta consulta.</p> }
-        <button class="load-more" (click)="loadMessages()" [disabled]="messagesLoading">{{ messagesLoading ? 'Carregando...' : 'Carregar mais 50 (nova amostra)' }}</button>
+            <div class="title-copy">
+              <h1>{{ selected()!.name }}</h1>
+              <div class="title-meta">
+                <span>Vhost</span>
+                <span class="meta-pill">{{ selected()!.vhost }}</span>
+                <span class="dot-sep" aria-hidden="true">•</span>
+                <span>Atualizada {{ lastUpdate ?? '--:--:--' }}</span>
+              </div>
+            </div>
+            <div class="queue-actions">
+              <label class="queue-category">
+                <span class="visually-hidden">Grupo da fila</span>
+                <select (change)="assignQueueToCategory(selected()!, $event)">
+                  <option value="" [selected]="!queueCategory(selected()!)">Sem grupo</option>
+                  @for (name of categoryNames(); track name) {
+                    <option [value]="name" [selected]="queueCategory(selected()!) === name">{{ name }}</option>
+                  }
+                </select>
+              </label>
+              <button type="button" class="primary" (click)="loadMessages()" [disabled]="messagesLoading">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+                {{ messagesLoading ? 'Carregando...' : 'Atualizar mensagens' }}
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="content-body">
+          <div class="stats">
+            <div class="stat">
+              <div class="stat-icon green" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M4 7h16v10H4z"/><path d="M8 11h8"/><path d="M8 14h5"/></svg>
+              </div>
+              <div class="stat-copy">
+                <div class="stat-label">Mensagens prontas</div>
+                <div class="stat-value">{{ formatNumber(selected()!.messages_ready ?? 0) }} <small>disponíveis</small></div>
+              </div>
+            </div>
+            <div class="stat">
+              <div class="stat-icon amber" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 1.5"/></svg>
+              </div>
+              <div class="stat-copy">
+                <div class="stat-label">Não confirmadas</div>
+                <div class="stat-value">{{ formatNumber(selected()!.messages_unacknowledged ?? 0) }} <small>em processamento</small></div>
+              </div>
+            </div>
+            <div class="stat">
+              <div class="stat-icon blue" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M16 18a4 4 0 00-8 0"/><circle cx="12" cy="9" r="3.5"/><path d="M4 20a8 8 0 0116 0"/></svg>
+              </div>
+              <div class="stat-copy">
+                <div class="stat-label">Consumidores</div>
+                <div class="stat-value">{{ formatNumber(selected()!.consumers ?? 0) }} <small>ativos</small></div>
+              </div>
+            </div>
+          </div>
+          <div class="warning">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3L12 4z"/><path d="M12 10v4"/><circle cx="12" cy="17" r=".6"/></svg>
+            <div><b>Consulta por amostragem.</b> Ler mensagens pode interferir em filas ativas. A consulta solicita até 50 mensagens e pode reordenar ou repetir itens.</div>
+          </div>
+          <div class="messages">
+            <div class="messages-head">
+              <h2>Mensagens da fila</h2>
+              <span>{{ messagesSummary() }}</span>
+            </div>
+            @for (message of messages(); track $index) {
+              <details class="message-card">
+                <summary class="message-summary">
+                  <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+                  <div class="message-title">
+                    <span class="message-id">{{ messageTitle(message, $index) }}</span>
+                    <span class="kind">{{ messageKind(message) }}</span>
+                    <span class="message-meta">{{ formatNumber(messageSize(message)) }} bytes</span>
+                  </div>
+                  <div class="message-actions">
+                    <button type="button" class="secondary btn-sm" title="Mover para outra fila" [attr.aria-label]="'Mover mensagem ' + messageTitle(message, $index)" (click)="openMessageAction(message, 'move', $event)">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14"/><path d="M13 6l6 6-6 6"/></svg>
+                      <span class="action-label">Mover para outra fila</span>
+                    </button>
+                    <button type="button" class="danger-outline btn-sm" title="Remover" [attr.aria-label]="'Remover mensagem ' + messageTitle(message, $index)" (click)="openMessageAction(message, 'remove', $event)">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14"/><path d="M9 7V5h6v2"/><path d="M7 7l1 12h8l1-12"/></svg>
+                      <span class="action-label">Remover</span>
+                    </button>
+                  </div>
+                </summary>
+                <div class="message-body">
+                  <div class="message-actions-row">
+                    <button type="button" class="secondary btn-sm" (click)="copyPayload(message)">Copiar payload</button>
+                  </div>
+                  <pre class="json-block"><code class="json-code">@for (token of payloadTokens(message); track $index) {<span [class]="'tok-' + token.type">{{ token.text }}</span>}</code></pre>
+                  <div class="message-details">
+                    <div class="detail-block">
+                      <h3>Headers</h3>
+                      <div class="chips">
+                        @for (entry of headerEntries(message); track entry.key) {
+                          <span class="chip"><b>{{ entry.key }}:</b> {{ entry.value }}</span>
+                        } @empty {
+                          <span class="detail-empty">Sem headers</span>
+                        }
+                      </div>
+                    </div>
+                    <div class="detail-block">
+                      <h3>Properties</h3>
+                      <div class="chips">
+                        @for (entry of propertyEntries(message); track entry.key) {
+                          <span class="chip"><b>{{ entry.key }}:</b> {{ entry.value }}</span>
+                        } @empty {
+                          <span class="detail-empty">Sem propriedades</span>
+                        }
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </details>
+            } @empty {
+              <p class="empty-list">Nenhuma mensagem carregada nesta consulta.</p>
+            }
+            <div class="load-more-row">
+              <button type="button" class="load-more" (click)="loadMessages()" [disabled]="messagesLoading">{{ messagesLoading ? 'Carregando...' : 'Carregar mais 50 (nova amostra)' }}</button>
+            </div>
+          </div>
+        </div>
       }
     </section>
   </main>
 
   @if (actionMessage) {
     <div class="developer-backdrop" (click)="closeMessageAction()">
-      <section class="developer-modal message-action-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <section class="developer-modal message-action-modal" role="dialog" aria-modal="true" aria-labelledby="message-action-title" (click)="$event.stopPropagation()">
         <button type="button" class="developer-close" (click)="closeMessageAction()" aria-label="Fechar">×</button>
-        <h2>{{ actionType === 'move' ? 'Mover mensagem' : 'Remover mensagem' }}</h2>
+        <h2 id="message-action-title">{{ actionType === 'move' ? 'Mover mensagem' : 'Remover mensagem' }}</h2>
         @if (actionType === 'move') {
           <label for="target-queue">Nome da fila de destino</label>
           <select id="target-queue" [(ngModel)]="targetQueue">
@@ -265,6 +401,10 @@
       </section>
 
     </div>
+  }
+
+  @if (queueTooltip) {
+    <div class="queue-tooltip" role="tooltip" [style.left.px]="queueTooltip.x" [style.top.px]="queueTooltip.y">{{ queueTooltip.text }}</div>
   }
 
   <footer class="app-footer">
