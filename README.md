@@ -60,26 +60,25 @@ As dependências podem já estar compartilhadas/instaladas; os dois comandos adi
 
 ## Configuração do ambiente
 
-Antes de iniciar o backend, defina a lista de origens autorizadas da Management API:
-
-```powershell
-$env:RMQ_ALLOWED_MANAGEMENT_URLS = "http://localhost:15672"
-```
-
-Para aceitar `localhost` e `127.0.0.1`:
-
-```powershell
-$env:RMQ_ALLOWED_MANAGEMENT_URLS = "http://localhost:15672,http://127.0.0.1:15672"
-```
-
 Variáveis suportadas pelo backend:
 
 | Variável | Padrão | Descrição |
 |---|---|---|
 | `PORT` | `3000` | Porta da API NestJS |
+| `HOST` | `127.0.0.1` | Interface de escuta da API (use `0.0.0.0` apenas com ciência do risco) |
+| `FRONTEND_ORIGINS` | `http://localhost:4200,http://127.0.0.1:4200` | Origens permitidas no CORS, separadas por vírgula |
 | `RMQ_DATA_DIR` | `process.cwd()/data` | Diretório do JSON de configuração |
+| `RMQ_ALLOWED_MANAGEMENT_URLS` | vazio (sem restrição) | Allowlist opcional de origens da Management API, separadas por vírgula |
 
-Esta aplicação não usa uma lista de URLs permitidas. Qualquer URL `http` ou `https` válida pode ser configurada no perfil.
+Sem `RMQ_ALLOWED_MANAGEMENT_URLS`, qualquer URL `http` ou `https` sem credenciais, query string ou fragmento é aceita. Com a variável definida, apenas URLs cuja origem esteja na lista são aceitas.
+
+Exemplo de allowlist:
+
+```powershell
+$env:RMQ_ALLOWED_MANAGEMENT_URLS = "http://localhost:15672,http://127.0.0.1:15672"
+```
+
+O frontend de desenvolvimento usa `http://localhost:3000/api` (definido em `frontend/src/environments/environment.ts`). O build de produção usa `/api` (definido em `environment.production.ts`), presumindo que frontend e backend sejam servidos na mesma origem ou atrás de um proxy reverso.
 
 ## Executando o projeto
 
@@ -202,7 +201,7 @@ A área principal contém:
 - fila selecionada;
 - estados vazios ou de conexão indisponível.
 
-O frontend atualiza dados a cada 10 segundos quando conectado. O polling atualiza a lista de filas e, quando há fila selecionada, também a lista de mensagens.
+O frontend atualiza a lista de filas periodicamente conforme a preferência `refreshIntervalSeconds` (padrão 10 segundos). A lista de mensagens é consultada sob demanda (seleção de fila, botão de atualizar e após ações de mover/remover), evitando chamadas repetidas de `/get` em filas ativas. Falhas de polling não desligam o timer: a próxima execução tenta reconectar automaticamente.
 
 ### Filas e mensagens
 
@@ -242,9 +241,9 @@ Após mover/remover:
 2. filas e mensagens são atualizadas;
 3. uma notificação de sucesso é exibida.
 
-Quando uma notificação temporizada some após 5 segundos, os dados de filas e mensagens são atualizados novamente.
+Notificações temporizadas somem após 5 segundos sem disparar atualizações adicionais.
 
-Os valores são atualizados pelo polling a cada 10 segundos; os botões continuam disponíveis para atualização sob demanda.
+Favoritos e grupos são escopados por perfil ativo (`profileId|vhost/fila`).
 
 ## Feedback e notificações
 
@@ -304,7 +303,8 @@ Estrutura simplificada:
   "categories": {},
   "favorites": [],
   "preferences": {
-    "refreshIntervalSeconds": 10
+    "refreshIntervalSeconds": 10,
+    "queueListWidth": 320
   }
 }
 ```
@@ -319,7 +319,7 @@ A senha não deve ser considerada segredo protegido apenas por esse arquivo. Uso
 
 ## Validação de URLs
 
-O backend aceita URLs `http` ou `https` informadas nos perfis. `RMQ_ALLOWED_MANAGEMENT_URLS` não é exigida nem usada; o backend acrescenta os caminhos da Management API à URL configurada.
+O backend aceita URLs `http` ou `https` sem credenciais embutidas, query string ou fragmento. Se `RMQ_ALLOWED_MANAGEMENT_URLS` estiver definida, apenas as origens listadas são aceitas. O backend acrescenta os caminhos da Management API à URL configurada.
 
 `localhost` e `127.0.0.1` são origins diferentes e devem ser listados separadamente quando ambos forem usados.
 
@@ -327,7 +327,8 @@ Requisições para RabbitMQ:
 
 - usam autenticação HTTP Basic;
 - bloqueiam redirecionamentos;
-- têm timeout de 15 segundos.
+- têm timeout de 15 segundos;
+- erros de rede são convertidos em `400 Bad Request` com mensagem de orientação.
 
 # API Backend
 
@@ -337,6 +338,7 @@ Todas as rotas estão abaixo de `/api`.
 
 | Método | Rota | Descrição |
 |---|---|---|
+| `GET` | `/api/health` | Healthcheck (`{ "ok": true }`) |
 | `GET` | `/api/config` | Retorna configuração sanitizada |
 | `PUT` | `/api/config` | Salva configuração/perfil |
 | `DELETE` | `/api/config?id=<id>` | Remove perfil e senha da sessão |
@@ -344,7 +346,7 @@ Todas as rotas estão abaixo de `/api`.
 | `POST` | `/api/profiles/:id/connect` | Conecta perfil ativo |
 | `POST` | `/api/config/test` | Testa Management API |
 | `POST` | `/api/config/import` | Importa perfis/configuração |
-| `GET` | `/api/config/export` | Exporta configuração |
+| `GET` | `/api/config/export?includePassword=true` | Exporta configuração (senhas incluídas somente com `includePassword=true`) |
 
 Exemplo de perfil:
 
@@ -370,7 +372,7 @@ Exemplo de perfil:
 | `POST` | `/api/queues/refresh` | Atualiza/lista filas |
 | `POST` | `/api/queues/messages` | Consulta amostra de mensagens |
 | `POST` | `/api/messages/move` | Move mensagem encontrada na amostra |
-| `DELETE` | `/api/messages/:token` | Remove mensagem encontrada na amostra |
+| `DELETE` | `/api/messages` | Remove mensagem encontrada na amostra (corpo com `vhost`, `name`, `payload`) |
 
 Consulta de mensagens:
 
@@ -398,11 +400,13 @@ O backend chama o endpoint de get da fila com `ackmode=ack_requeue_true`, `encod
 
 O fluxo atual:
 
-1. consume uma amostra por `ack_requeue_false`;
-2. identifica o item pelo payload da amostra;
-3. para mover, publica no exchange padrão com routing key igual à fila destino;
-4. republica as outras mensagens da amostra na fila de origem;
-5. para remover, não republica a mensagem selecionada.
+1. valida que o destino existe e é diferente da fila de origem (antes de consumir);
+2. consume uma amostra por `ack_requeue_false`;
+3. identifica o item pelo payload da amostra;
+4. para mover, publica no exchange padrão com routing key igual à fila destino;
+5. republica as outras mensagens da amostra na fila de origem;
+6. para remover, não republica a mensagem selecionada;
+7. em caso de falha, republica de volta na fila de origem as mensagens consumidas que puderem ser restauradas (best effort) para evitar perda.
 
 Essa operação não é segura ou transacional:
 

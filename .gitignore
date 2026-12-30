@@ -6,3 +6,7 @@ backend/dist/
 frontend/dist/
 
 backend/data/*.json
+
+*.tsbuildinfo
+
+.openidea/

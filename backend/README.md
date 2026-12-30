@@ -34,14 +34,12 @@ Na pasta `backend`:
 
 ```powershell
 npm install
-$env:RMQ_ALLOWED_MANAGEMENT_URLS = "http://localhost:15672"
 npm run start
 ```
 
 Na raiz do repositório:
 
 ```powershell
-$env:RMQ_ALLOWED_MANAGEMENT_URLS = "http://localhost:15672"
 npm run dev
 ```
 
@@ -64,10 +62,7 @@ Comandos disponíveis:
 - `@nestjs/common`, `@nestjs/core` e `@nestjs/platform-express`: framework e runtime HTTP;
 - `rxjs`: suporte utilizado pelo ecossistema NestJS;
 - `reflect-metadata`: necessário pelo runtime do TypeScript/Nest;
-- `@nestjs/observe`: está declarado como dependência, mas não está conectado ao bootstrap dos arquivos desta pasta;
 - ferramentas de desenvolvimento: Nest CLI, TypeScript, Vitest, Supertest, Oxlint e Prettier.
-
-Antes de configurar observabilidade de `@nestjs/observe`, confirme a API da versão instalada e integre-a explicitamente em `main.ts`/`app.module.ts`; a dependência por si só não instrumenta a aplicação.
 
 ## Configuração
 
@@ -76,12 +71,17 @@ Variáveis de ambiente:
 | Variável | Obrigatória | Padrão | Uso |
 |---|---:|---|---|
 | `PORT` | Não | `3000` | Porta HTTP da API |
+| `HOST` | Não | `127.0.0.1` | Interface de escuta da API |
+| `FRONTEND_ORIGINS` | Não | `http://localhost:4200,http://127.0.0.1:4200` | Origens permitidas no CORS, separadas por vírgula |
 | `RMQ_DATA_DIR` | Não | `backend/data` quando iniciado pela pasta backend | Diretório usado para o arquivo de configuração |
+| `RMQ_ALLOWED_MANAGEMENT_URLS` | Não | vazio | Allowlist opcional de origens da Management API, separadas por vírgula |
 
-Exemplo com múltiplas origens:
+Exemplo com allowlist e múltiplas origens de frontend:
 
 ```powershell
 $env:PORT = "3000"
+$env:HOST = "127.0.0.1"
+$env:FRONTEND_ORIGINS = "http://localhost:4200"
 $env:RMQ_ALLOWED_MANAGEMENT_URLS = "http://localhost:15672,http://127.0.0.1:15672"
 $env:RMQ_DATA_DIR = "C:\dados\rabbitmq-management-simple"
 npm run start
@@ -94,13 +94,11 @@ A URL do perfil pode ser a raiz do RabbitMQ (`http://localhost:15672`) ou inclui
 [main.ts](src/main.ts) executa o seguinte:
 
 1. cria a aplicação Nest;
-2. habilita CORS para `http://localhost:4200` e `http://127.0.0.1:4200`;
+2. habilita CORS para as origens de `FRONTEND_ORIGINS` (padrão `http://localhost:4200,http://127.0.0.1:4200`);
 3. adiciona o prefixo global `api`;
-4. inicia na variável `PORT` ou na porta `3000`.
+4. inicia em `HOST` (padrão `127.0.0.1`) e `PORT` (padrão `3000`).
 
 Consequentemente, uma rota marcada com `@Get('config')` fica disponível em `/api/config`.
-
-O CORS está restrito às duas URLs do frontend informadas no código. Outros origins devem ser adicionados explicitamente em [main.ts](src/main.ts).
 
 ## Persistência
 
@@ -112,7 +110,7 @@ $RMQ_DATA_DIR/rabbitmq-management-simple.json
 
 Quando `RMQ_DATA_DIR` não é informado, o diretório é calculado a partir do diretório atual do processo (`process.cwd()/data`). Ao iniciar pela pasta `backend`, normalmente corresponde a `backend/data`.
 
-O arquivo é escrito de forma atomica: os dados são gravados primeiro em um arquivo temporário e depois renomeados para o arquivo final.
+O arquivo é escrito de forma atômica: os dados são gravados primeiro em um arquivo temporário único e depois renomeados para o arquivo final. Mutações concorrentes são serializadas e a escrita é enfileirada. Se o arquivo existir mas estiver corrompido/ilegível, a API responde erro sem sobrescrever o arquivo; a configuração padrão só é criada quando o arquivo ainda não existe.
 
 Estrutura principal:
 
@@ -135,7 +133,8 @@ Estrutura principal:
   "categories": {},
   "favorites": [],
   "preferences": {
-    "refreshIntervalSeconds": 10
+    "refreshIntervalSeconds": 10,
+    "queueListWidth": 320
   }
 }
 ```
@@ -156,11 +155,12 @@ Antes de consultar uma URL do usuário, o serviço valida:
 
 - sintaxe da URL;
 - protocolo permitido: somente `http` ou `https`;
-- igualdade da origem da URL do perfil com uma origem permitida.
+- ausência de credenciais embutidas (`user:pass@host`), query string e fragmento;
+- se `RMQ_ALLOWED_MANAGEMENT_URLS` estiver definida, pertinência da origem da URL à allowlist.
 
-Não há lista de origens permitidas; URLs `http` e `https` válidas são aceitas.
+Sem a variável de allowlist, qualquer URL `http`/`https` válida (sem credenciais/query/hash) é aceita. A API escuta em `127.0.0.1` por padrão.
 
-As requisições à Management API usam autenticação HTTP Basic e bloqueiam respostas de redirecionamento. O timeout é de 15 segundos.
+Todas as requisições à Management API (incluindo consulta, publicação e verificação de fila) usam autenticação HTTP Basic, bloqueiam redirecionamentos (`redirect: 'manual'`) e têm timeout de 15 segundos. Erros de rede são convertidos em `400 Bad Request` com mensagem de orientação.
 
 Credenciais e respostas da Management API não são enviadas ao frontend pelo serviço de configuração sanitizada.
 
@@ -172,6 +172,7 @@ Todas as rotas abaixo estão abaixo de `/api`.
 
 | Método | Rota | Corpo/query principal | Descrição |
 |---|---|---|---|
+| `GET` | `/api/health` | - | Healthcheck (`{ ok: true }`) |
 | `GET` | `/api/config` | - | Retorna a configuração sanitizada |
 | `PUT` | `/api/config` | `{ profile }` ou perfil direto | Cria/atualiza configuração/perfil |
 | `DELETE` | `/api/config?id=<id>` | `id` opcional | Remove um perfil e sua senha da sessão |
@@ -179,7 +180,7 @@ Todas as rotas abaixo estão abaixo de `/api`.
 | `POST` | `/api/profiles/:id/connect` | `{ password? }` | Testa e ativa o perfil |
 | `POST` | `/api/config/test` | `{ profile, password? }` | Testa acesso sem necessariamente ativar |
 | `POST` | `/api/config/import` | lista ou objeto de perfis | Importa configuração |
-| `GET` | `/api/config/export` | `includePassword=true` opcional | Exporta a configuração |
+| `GET` | `/api/config/export` | `includePassword=true` opcional | Exporta a configuração; senhas só são incluídas com `includePassword=true` |
 
 Exemplo de perfil:
 
@@ -197,7 +198,7 @@ Exemplo de perfil:
 }
 ```
 
-Observação: `exportConfig` atualmente sanitiza a configuração e remove senhas persistidas dos perfis, independentemente de `includePassword=true`.
+Observação: por padrão a exportação sanitiza e remove senhas. Com `includePassword=true`, as senhas disponíveis na sessão em memória são incluídas em `profiles[].password`.
 
 ### Filas e mensagens
 
@@ -207,7 +208,7 @@ Observação: `exportConfig` atualmente sanitiza a configuração e remove senha
 | `POST` | `/api/queues/refresh` | - | Atualiza/lista filas |
 | `POST` | `/api/queues/messages` | `{ vhost, name, limit }` | Obtém uma amostra de mensagens |
 | `POST` | `/api/messages/move` | `{ vhost, name, payload, targetQueue }` | Move mensagem encontrada na amostra |
-| `DELETE` | `/api/messages/:token` | `{ vhost, name, payload }` | Remove mensagem encontrada na amostra |
+| `DELETE` | `/api/messages` | `{ vhost, name, payload }` | Remove mensagem encontrada na amostra |
 
 Exemplo de consulta:
 
@@ -246,21 +247,23 @@ com `ackmode=ack_requeue_true`, `encoding=auto` e `truncate=50000`. Portanto, a 
 
 Mover e remover usam uma amostra baseada em `ackmode=ack_requeue_false`, limitada pelo código a até 50 mensagens. O payload da mensagem selecionada é comparado à amostra em base64; mensagens duplicadas podem não ser distinguíveis pelo payload.
 
+- antes de consumir, o destino é validado (deve existir e ser diferente da origem);
 - para mover: publica a mensagem selecionada no exchange padrão da vhost e encaminha com `routing_key` igual à fila destino;
 - para remover: não publica a mensagem selecionada;
 - as demais mensagens da amostra são republicadas na fila de origem;
+- se a mensagem selecionada não for encontrada ou a publicação falhar, todas as mensagens consumidas são republicadas de volta na origem (best effort) para evitar perda do lote;
 - chamadas públicas são feitas pelo endpoint `/api/exchanges/{vhost}/amq.default/publish`.
 
-Como a RabbitMQ Management HTTP API não fornece uma identificação segura do item reencarregado neste fluxo, a implementação não deve ser considerada uma operação transacional ou segura para todos os cenários. A operação pode reordenar mensagens, repetir ou perder mensagens da amostra em filas concorrentes e não garante exatamente uma vez.
+Como a RabbitMQ Management HTTP API não fornece uma identificação segura do item reencarregado neste fluxo, a implementação não deve ser considerada uma operação transacional ou segura para todos os cenários. A operação pode reordenar mensagens e, em falhas de rede durante o rollback, não garante exatamente uma vez.
 
 ## Comportamento de erros
 
 O backend usa exceções NestJS:
 
-- `400 Bad Request`: entrada inválida, URL não autorizada, protocolo inválido ou falha operacional informada;
-- `500`/outros: falhas não mapeadas pelo Express/Nest.
+- `400 Bad Request`: entrada inválida, URL não autorizada, protocolo inválido ou falha de rede/operacional na Management API;
+- `500`: arquivo de configuração ilegível/corrompido ou falhas não mapeadas pelo Express/Nest.
 
-Falhas de rede para a Management API geralmente são convertidas em `400 Bad Request` com mensagens que orientam verificar URL, usuário, senha e conectividade.
+Falhas de rede para a Management API são convertidas em `400 Bad Request` com mensagens que orientam verificar URL, usuário, senha e conectividade.
 
 ## Arquitetura dos arquivos
 
@@ -307,10 +310,9 @@ npm run lint
 
 ## Limitações conhecidas
 
-- não há autenticação própria de usuários da API deste backend;
-- CORS está limitado às origens escritas em `main.ts`;
-- senhas podem ficar em memória e o armazenamento persistido precisa ser protegido no sistema de arquivos;
-- mover/remover mensagens não é transacional;
+- não há autenticação própria de usuários da API deste backend (a API escuta em `127.0.0.1` por padrão; não exponha sem autenticação);
+- CORS é configurável por `FRONTEND_ORIGINS`;
+- senhas ficam em memória por sessão do backend (perdidas ao reiniciar) e o arquivo de configuração precisa ser protegido no sistema de arquivos;
+- mover/remover mensagens não é transacional (há rollback best effort);
 - a consulta de mensagens pode interferir em filas ativas e não oferece paginação estável;
-- `exportConfig` não retorna senhas persistidas atualmente;
 - a integração depende que a RabbitMQ Management HTTP API esteja habilitada e acessível.

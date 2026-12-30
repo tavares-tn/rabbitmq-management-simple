@@ -5,3 +5,100 @@ html, body { height: 100%; }
 body { margin: 0; background: $surface; color: $text; font-family: Inter, "Segoe UI", Arial, sans-serif; }
 button, input, select { font: inherit; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid rgba($orange, .28); outline-offset: 2px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.json-block .json-code { font: inherit; }
+.json-block .tok-key { color: #93C5FD; }
+.json-block .tok-string { color: #86EFAC; }
+.json-block .tok-number { color: #FDBA74; }
+.json-block .tok-boolean { color: #C4B5FD; }
+.json-block .tok-null { color: #FCA5A5; }
+.json-block .tok-punctuation { color: #94A3B8; }
+.json-block .tok-plain { color: #E2E8F0; }
+
+.app-shell {
+  .modal-backdrop { position: fixed; inset: 0; z-index: 1000; background: rgba($header, .58); display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .connection-modal { width: min(720px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column; overflow: hidden; background: $surface; border-radius: 12px; box-shadow: 0 20px 60px rgba($header, .28); }
+  .modal-header { display: flex; justify-content: space-between; align-items: flex-start; flex: none; padding: 22px 24px 12px;
+    h2 { margin: 0 0 5px; font-size: 22px; } p { margin: 0; color: $text-secondary; }
+  }
+  .close-button { min-height: 32px; height: 32px; width: 32px; padding: 5px; background: transparent; color: $text-secondary;
+    svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; }
+  }
+  .modal-header .close-button svg { width: 22px; height: 22px; }
+  .tabs { display: flex; flex: none; border-bottom: 1px solid $border; padding: 0 24px; gap: 8px;
+    button { min-height: 40px; background: transparent; color: $text-secondary; border: 0; border-bottom: 3px solid transparent; border-radius: 0;
+      &.active { color: $text; border-bottom-color: $orange; }
+    }
+  }
+  .tab-content { padding: 20px 24px; display: flex; flex-direction: column; gap: 15px; overflow-y: auto; min-height: 0; }
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; .full { grid-column: 1/-1; } }
+  label { display: flex; flex-direction: column; gap: 6px; color: $text; font-size: 13px; font-weight: 600;
+    input, select { height: 40px; border: 1px solid $border; border-radius: 7px; padding: 8px 10px; background: $surface; color: $text; }
+  }
+  .profile-summary { display: flex; flex-direction: column; background: $surface-secondary; border: 1px solid $border; border-radius: 7px; padding: 10px 12px;
+    span { color: $text-secondary; word-break: break-all; }
+  }
+  .password-field { display: grid; grid-template-columns: 1fr auto; input { border-radius: 7px 0 0 7px !important; width: 100%; } }
+  .password-toggle { min-height: 40px; height: 40px; width: 42px; border-radius: 0 7px 7px 0 !important; border: 1px solid $border !important; border-left: 0 !important; background: $surface-secondary !important; color: $text !important; padding: 8px !important;
+    svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+  }
+  .password-field .password-toggle svg { width: 20px; height: 20px; }
+  .modal-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .button-spinner { display: inline-block; width: 14px; height: 14px; margin-right: 6px; border: 2px solid rgba(255, 255, 255, .55); border-top-color: $surface; border-radius: 50%; vertical-align: -2px; animation: spin .75s linear infinite; }
+  .success-toast { position: fixed; right: 28px; bottom: 52px; z-index: 1200; display: flex; align-items: center; gap: 8px; min-height: 42px; background: #F0FDF4; color: #166534; border: 1px solid #BBF7D0; border-radius: 9px; box-shadow: 0 10px 28px rgba(#0F172A, .14); padding: 10px 14px; font-size: 12px; font-weight: 700;
+    svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.4; }
+  }
+  .modal-footer { flex: none; border-top: 1px solid $border; padding: 14px 24px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+    p { width: 100%; margin: 3px 0 0; color: $text-secondary; font-size: 12px; }
+  }
+  .password-export-option { width: 100%; flex-direction: row; align-items: flex-start; gap: 8px; color: $text-secondary; font-weight: 400; line-height: 1.35;
+    input { height: auto; width: 16px; flex: none; margin-top: 2px; accent-color: $orange; }
+    span { cursor: pointer; }
+  }
+  .file-button { height: 36px; flex-direction: row; align-items: center; position: relative; overflow: hidden; border: 1px solid $border; border-radius: 8px; padding: 8px 14px; background: $surface; cursor: pointer;
+    input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  }
+  .notice { display: flex; align-items: center; gap: 8px; margin: 12px 24px; padding: 10px 12px; border: 1px solid; border-radius: 7px;
+    span { width: 20px; height: 20px; display: inline-grid; place-items: center; border-radius: 50%; font-weight: bold;
+      svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; }
+    }
+    &.success { color: #166534; background: #F0FDF4; border-color: #BBF7D0; }
+    &.danger { color: #991B1B; background: #FEF2F2; border-color: #FECACA; }
+    &.info { color: #1E3A5F; background: #EFF6FF; border-color: #BFDBFE; }
+  }
+  .developer-backdrop { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba($header, .58); }
+  .developer-modal { position: relative; width: min(360px, 100%); background: $surface; border-radius: 12px; box-shadow: 0 20px 60px rgba($header, .28); padding: 24px;
+    h2 { margin: 0 36px 6px 0; } p { color: $text-secondary; margin: 0 0 18px; }
+  }
+  .developer-close { position: absolute; right: 12px; top: 12px; width: 32px; height: 32px; min-height: 32px; padding: 5px; background: transparent; color: $text-secondary;
+    svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; }
+  }
+  .developer-modal .developer-close svg { width: 22px; height: 22px; }
+  .developer-links { display: grid; gap: 8px;
+    a { display: flex; align-items: center; gap: 10px; min-height: 42px; border: 1px solid $border; border-radius: 8px; padding: 8px 12px; color: $text; text-decoration: none; font-weight: 700; transition: .15s;
+      &:hover { background: $surface-secondary; border-color: #CBD5E1; transform: translateY(-1px); }
+    }
+    svg { width: 22px; height: 22px; }
+    .linkedin-icon { fill: #0A66C2; } .github-icon { fill: #24292F; }
+  }
+  .message-action-modal { width: min(440px, 100%); padding: 28px;
+    h2 { margin: 0 36px 24px 0; }
+    label { display: block; margin-bottom: 8px; color: $text; font-weight: 700; }
+    select { width: 100%; height: 44px; margin-bottom: 24px; border: 1px solid $border; border-radius: 8px; background: $surface; color: $text; padding: 8px 12px; }
+    p { margin: 0 0 24px; }
+    .message-action-modal-buttons { display: flex; justify-content: flex-end; gap: 10px; }
+  }
+  .app-footer { min-height: 34px; height: 34px; flex: none; display: flex; align-items: center; justify-content: center; gap: 4px; background: $surface; color: $text-secondary; border-top: 1px solid $border; font-size: 10.5px; }
+  .developer-link { min-height: 24px; height: 24px; background: transparent; border: 0; color: #475569; padding: 0 2px; text-decoration: underline; text-underline-offset: 2px; font-weight: 700; font-size: 10.5px;
+    &:hover { color: $orange-hover; }
+  }
+  @media (max-width: 800px) {
+    .modal-backdrop { align-items: flex-start; padding: 12px; }
+    .form-grid { grid-template-columns: 1fr; } .form-grid .full { grid-column: auto; }
+    .modal-header, .tab-content, .modal-footer { padding-left: 16px; padding-right: 16px; } .tabs { padding: 0 16px; }
+    .message-action-modal { padding: 24px 20px 20px; }
+    .message-action-modal-buttons { width: 100%; }
+    .message-action-modal-buttons button { flex: 1; }
+  }
+}

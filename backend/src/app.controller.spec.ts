@@ -14,9 +14,10 @@ describe('AppController', () => {
     appController = app.get<AppController>(AppController);
   });
 
-  describe('config', () => {
-    it('should be defined', () => {
+  describe('health', () => {
+    it('should return ok', () => {
       expect(appController).toBeDefined();
+      expect(appController.health()).toEqual({ ok: true });
     });
   });
 });
